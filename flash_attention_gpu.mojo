@@ -65,6 +65,64 @@ def cpu_reference_attention(
             output[row, d] = acc / denom
 
 
+def cpu_streaming_attention_mirror(
+    q: LayoutTensor[mut=True, DTYPE, GPU_LAYOUT, _],
+    k: LayoutTensor[mut=True, DTYPE, GPU_LAYOUT, _],
+    v: LayoutTensor[mut=True, DTYPE, GPU_LAYOUT, _],
+    output: LayoutTensor[mut=True, DTYPE, GPU_LAYOUT, _],
+):
+    var scale = Float32(1.0) / sqrt(Float32(GPU_HEAD_DIM))
+    for row in range(GPU_SEQ_LEN):
+        var running_max = GPU_NEG_INF
+        var running_sum = Float32(0.0)
+
+        for d in range(GPU_HEAD_DIM):
+            output[row, d] = Float32(0.0)
+
+        var block_start = 0
+        while block_start < GPU_SEQ_LEN:
+            var active_block = GPU_BLOCK_SIZE
+            if block_start + active_block > GPU_SEQ_LEN:
+                active_block = GPU_SEQ_LEN - block_start
+
+            var block_max = GPU_NEG_INF
+            for offset in range(active_block):
+                var col = block_start + offset
+                var score = Float32(0.0)
+                for d in range(GPU_HEAD_DIM):
+                    score += q[row, d][0] * k[col, d][0]
+                score *= scale
+                if score > block_max:
+                    block_max = score
+
+            var new_max = running_max
+            if block_max > new_max:
+                new_max = block_max
+
+            var old_scale = exp(running_max - new_max)
+            for d in range(GPU_HEAD_DIM):
+                output[row, d] = output[row, d][0] * old_scale
+
+            var block_sum = Float32(0.0)
+            for offset in range(active_block):
+                var col = block_start + offset
+                var score = Float32(0.0)
+                for d in range(GPU_HEAD_DIM):
+                    score += q[row, d][0] * k[col, d][0]
+                var prob = exp(score * scale - new_max)
+                block_sum += prob
+
+                for d in range(GPU_HEAD_DIM):
+                    output[row, d] = output[row, d][0] + prob * v[col, d][0]
+
+            running_sum = running_sum * old_scale + block_sum
+            running_max = new_max
+            block_start += GPU_BLOCK_SIZE
+
+        for d in range(GPU_HEAD_DIM):
+            output[row, d] = output[row, d][0] / running_sum
+
+
 def flash_attention_gpu_kernel(
     q: LayoutTensor[DTYPE, GPU_LAYOUT, MutAnyOrigin],
     k: LayoutTensor[DTYPE, GPU_LAYOUT, MutAnyOrigin],
@@ -138,6 +196,31 @@ def max_abs_error(
     return worst
 
 
+def run_host_algorithm_validation() raises:
+    var ctx = DeviceContext(api="cpu")
+    var q_host = ctx.enqueue_create_host_buffer[DTYPE](GPU_TENSOR_SIZE)
+    var k_host = ctx.enqueue_create_host_buffer[DTYPE](GPU_TENSOR_SIZE)
+    var v_host = ctx.enqueue_create_host_buffer[DTYPE](GPU_TENSOR_SIZE)
+    var expected_host = ctx.enqueue_create_host_buffer[DTYPE](GPU_TENSOR_SIZE)
+    var actual_host = ctx.enqueue_create_host_buffer[DTYPE](GPU_TENSOR_SIZE)
+    ctx.synchronize()
+
+    var q_cpu = LayoutTensor[DTYPE, GPU_LAYOUT](q_host)
+    var k_cpu = LayoutTensor[DTYPE, GPU_LAYOUT](k_host)
+    var v_cpu = LayoutTensor[DTYPE, GPU_LAYOUT](v_host)
+    var expected_cpu = LayoutTensor[DTYPE, GPU_LAYOUT](expected_host)
+    var actual_cpu = LayoutTensor[DTYPE, GPU_LAYOUT](actual_host)
+
+    fill_inputs(q_cpu, k_cpu, v_cpu)
+    cpu_reference_attention(q_cpu, k_cpu, v_cpu, expected_cpu)
+    cpu_streaming_attention_mirror(q_cpu, k_cpu, v_cpu, actual_cpu)
+
+    var err = max_abs_error(expected_cpu, actual_cpu)
+    print("Host mirror validation max abs error:", err)
+    if err > Float32(0.00001):
+        raise Error("streaming attention mirror diverged from CPU reference")
+
+
 def run_gpu_validation() raises:
     var ctx = DeviceContext()
     print("GPU:", ctx.name())
@@ -196,6 +279,7 @@ def run_gpu_validation() raises:
 
 
 def main() raises:
+    run_host_algorithm_validation()
     comptime if not has_accelerator():
         print("No compatible GPU detected; GPU execution skipped.")
         exit(0)

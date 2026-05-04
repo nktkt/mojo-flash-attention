@@ -57,9 +57,10 @@ The program validates the streaming implementation against the naive implementat
 - Head dimension: `64`
 - Streaming tile size: `16`
 - Parallelization: one query row per GPU thread
-- Validation: copies deterministic Q/K/V inputs to the device, runs the GPU kernel, copies output back to the host, and compares against a CPU exact attention reference with a `1e-5` error threshold
+- Host validation: runs a CPU mirror of the GPU kernel's tiled streaming softmax and compares it against a CPU exact attention reference with a `1e-5` error threshold
+- GPU validation: on a Mojo-compatible GPU, copies deterministic Q/K/V inputs to the device, runs the GPU kernel, copies output back to the host, and compares against the CPU exact attention reference
 
-The GPU runner uses `has_accelerator()` so unsupported hosts exit cleanly. The `gpu-build-sm90` task is useful in CI or local development to prove that the GPU kernel compiles for a concrete accelerator target.
+The GPU runner always performs the host mirror validation first. It then uses `has_accelerator()` so unsupported hosts exit cleanly before GPU execution. The `gpu-build-sm90` task is useful in CI or local development to prove that the GPU kernel compiles for a concrete accelerator target.
 
 Example output on Apple silicon:
 
