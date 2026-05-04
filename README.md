@@ -33,6 +33,13 @@ Compile the GPU kernel for NVIDIA Hopper (`sm_90`) without running it:
 pixi run gpu-build-sm90
 ```
 
+Compile the GPU kernel for Apple M5 / Metal 4:
+
+```sh
+pixi run gpu-build-apple-m5
+./flash_attention_gpu_apple_m5
+```
+
 ## Build
 
 ```sh
@@ -60,7 +67,19 @@ The program validates the streaming implementation against the naive implementat
 - Host validation: runs a CPU mirror of the GPU kernel's tiled streaming softmax and compares it against a CPU exact attention reference with a `1e-5` error threshold
 - GPU validation: on a Mojo-compatible GPU, copies deterministic Q/K/V inputs to the device, runs the GPU kernel, copies output back to the host, and compares against the CPU exact attention reference
 
-The GPU runner always performs the host mirror validation first. It then uses `has_accelerator()` so unsupported hosts exit cleanly before GPU execution. The `gpu-build-sm90` task is useful in CI or local development to prove that the GPU kernel compiles for a concrete accelerator target.
+The GPU runner always performs the host mirror validation first. It then uses `has_accelerator()` so unsupported hosts exit cleanly before GPU execution. The `gpu-build-sm90` and `gpu-build-apple-m5` tasks are useful in CI or local development to prove that the GPU kernel compiles for concrete accelerator targets.
+
+Validated Apple M5 output:
+
+```text
+Host mirror validation max abs error: 2.2118911e-09
+GPU: Apple M5
+Mojo GPU FlashAttention-style attention
+seq_len: 64 head_dim: 64
+row-parallel GPU threads: 64
+tile size: 16
+max abs error: 2.910383e-09
+```
 
 Example output on Apple silicon:
 

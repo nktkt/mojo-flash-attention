@@ -10,6 +10,7 @@ run = "mojo flash_attention.mojo"
 build = "mojo build flash_attention.mojo -o flash_attention"
 gpu = "mojo flash_attention_gpu.mojo"
 gpu-build-sm90 = "mojo build --target-accelerator=sm_90 flash_attention_gpu.mojo -o flash_attention_gpu_sm90"
+gpu-build-apple-m5 = "mojo build --target-accelerator=apple-m5-metal4 flash_attention_gpu.mojo -o flash_attention_gpu_apple_m5"
 
 [dependencies]
 mojo = ">=1.0.0b2.dev2026050406,<2"

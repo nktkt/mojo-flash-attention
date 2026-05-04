@@ -5,3 +5,4 @@
 # Mojo build output
 flash_attention
 flash_attention_gpu_sm90
+flash_attention_gpu_apple_*
