@@ -6,3 +6,6 @@
 flash_attention
 flash_attention_gpu_sm90
 flash_attention_gpu_apple_*
+
+# Python cache
+__pycache__/

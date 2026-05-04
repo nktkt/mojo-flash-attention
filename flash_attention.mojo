@@ -1,6 +1,6 @@
 from std.math import exp, sqrt
 from std.memory import UnsafePointer, alloc
-from std.sys import simd_width_of
+from std.sys import get_defined_int, simd_width_of
 from std.time import perf_counter
 
 
@@ -281,4 +281,8 @@ def run_benchmark[
 
 
 def main() raises:
-    run_benchmark[512, 64, 64, 3]()
+    comptime seq_len = get_defined_int["SEQ_LEN", 512]()
+    comptime head_dim = get_defined_int["HEAD_DIM", 64]()
+    comptime block_size = get_defined_int["BLOCK_SIZE", 64]()
+    comptime repeats = get_defined_int["REPEATS", 3]()
+    run_benchmark[seq_len, head_dim, block_size, repeats]()
