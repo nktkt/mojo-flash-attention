@@ -4,3 +4,4 @@
 
 # Mojo build output
 flash_attention
+flash_attention_gpu_sm90

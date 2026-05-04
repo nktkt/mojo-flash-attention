@@ -6,6 +6,7 @@ The benchmark compares two implementations:
 
 - `naive_attention`: materializes the full `seq_len x seq_len` attention score matrix.
 - `flash_attention_cpu`: keeps only one key/value tile of scores in scratch memory, updates the softmax online, and uses SIMD loads/stores for dot products and value accumulation.
+- `flash_attention_gpu_kernel`: a Mojo GPU kernel that runs one query row per GPU thread, uses `LayoutTensor` for Q/K/V/O tensors, and applies the same exact streaming softmax without materializing the full score matrix.
 
 This is the same core idea behind modern efficient Transformer attention kernels: avoid the quadratic score matrix in memory while preserving numerically stable exact attention.
 
@@ -18,6 +19,18 @@ This is the same core idea behind modern efficient Transformer attention kernels
 
 ```sh
 pixi run run
+```
+
+Run the GPU validation on a Mojo-compatible GPU:
+
+```sh
+pixi run gpu
+```
+
+Compile the GPU kernel for NVIDIA Hopper (`sm_90`) without running it:
+
+```sh
+pixi run gpu-build-sm90
 ```
 
 ## Build
@@ -35,6 +48,18 @@ pixi run build
 - Data type: `Float32`
 
 The program validates the streaming implementation against the naive implementation and fails if the maximum absolute error is above `1e-5`.
+
+## GPU Kernel
+
+`flash_attention_gpu.mojo` contains a fixed-shape validation kernel:
+
+- Sequence length: `64`
+- Head dimension: `64`
+- Streaming tile size: `16`
+- Parallelization: one query row per GPU thread
+- Validation: copies deterministic Q/K/V inputs to the device, runs the GPU kernel, copies output back to the host, and compares against a CPU exact attention reference with a `1e-5` error threshold
+
+The GPU runner uses `has_accelerator()` so unsupported hosts exit cleanly. The `gpu-build-sm90` task is useful in CI or local development to prove that the GPU kernel compiles for a concrete accelerator target.
 
 Example output on Apple silicon:
 
